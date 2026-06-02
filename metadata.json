@@ -1,0 +1,6 @@
+{
+  "name": "Fold Puzzle",
+  "description": "A dynamic board puzzle where players place shapes, fold the board, and clear patterns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
