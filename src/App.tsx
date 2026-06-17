@@ -38,9 +38,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center justify-center py-6 px-4 select-none">
+    <div className="min-h-[100svh] bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center justify-center py-6 px-4 select-none">
       <div className="w-full max-w-sm">
-        <h1 className="text-4xl font-black tracking-tighter text-stone-800">Fold Puzzle</h1>
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tighter text-stone-800">Fold Puzzle</h1>
         <p className="text-sm font-medium text-stone-500 mb-8">Choose a mode to play.</p>
 
         <div className="flex flex-col gap-4">

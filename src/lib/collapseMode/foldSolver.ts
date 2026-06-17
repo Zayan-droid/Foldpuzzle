@@ -1,4 +1,3 @@
-import { GRID_SIZE } from '../constants';
 import {
   calculateFold,
   cleanMerging,
@@ -30,20 +29,27 @@ export function resolveFoldPure(grid: GameGrid, direction: FoldDirection): GameG
 
 /** Win condition: the board is completely empty. */
 export function isWinState(grid: GameGrid): boolean {
-  for (let r = 0; r < GRID_SIZE; r++) {
-    for (let c = 0; c < GRID_SIZE; c++) {
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
       if (grid[r][c].filled) return false;
     }
   }
   return true;
 }
 
-/** Serialize the filled/empty shape of a board into a compact 64-char key. */
+/**
+ * Serialize a board into a compact n²-char key with THREE states: '1' filled,
+ * '2' obstacle (immovable hole), '0' empty. Obstacles must be encoded — they
+ * change how folds resolve (a block whose destination is an obstacle stays put),
+ * so a hole-blind key would make the solver fold incorrectly on obstacle boards.
+ * Holes are static across a puzzle, so including them never hurts dedup.
+ */
 export function patternFromGrid(grid: GameGrid): string {
   let s = '';
-  for (let r = 0; r < GRID_SIZE; r++) {
-    for (let c = 0; c < GRID_SIZE; c++) {
-      s += grid[r][c].filled ? '1' : '0';
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const cell = grid[r][c];
+      s += cell.isHole ? '2' : cell.filled ? '1' : '0';
     }
   }
   return s;
@@ -51,18 +57,21 @@ export function patternFromGrid(grid: GameGrid): string {
 
 /** Rebuild a minimal grid from a pattern key (color is irrelevant to fold logic). */
 export function gridFromPattern(pattern: string): GameGrid {
-  const grid = createEmptyGrid();
+  const n = Math.round(Math.sqrt(pattern.length));
+  const grid = createEmptyGrid(n);
   for (let i = 0; i < pattern.length; i++) {
-    if (pattern[i] === '1') {
-      const r = Math.floor(i / GRID_SIZE);
-      const c = i % GRID_SIZE;
-      grid[r][c] = { ...grid[r][c], filled: true, color: 'bg-stone-500' };
-    }
+    const ch = pattern[i];
+    if (ch === '0') continue;
+    const r = Math.floor(i / n);
+    const c = i % n;
+    if (ch === '2') grid[r][c] = { ...grid[r][c], isHole: true };
+    else grid[r][c] = { ...grid[r][c], filled: true, color: 'bg-stone-500' };
   }
   return grid;
 }
 
-const EMPTY_PATTERN = '0'.repeat(GRID_SIZE * GRID_SIZE);
+/** Win = no blocks remain. Obstacles ('2') are allowed to stay — they're board, not blocks. */
+const isEmptyPattern = (pattern: string): boolean => !pattern.includes('1');
 
 export interface SolveOptions {
   /** Don't search deeper than this many folds. */
@@ -85,7 +94,7 @@ export function solveGrid(grid: GameGrid, options: SolveOptions = {}): FoldDirec
   const maxVisited = options.maxVisited ?? 120000;
 
   const start = patternFromGrid(grid);
-  if (start === EMPTY_PATTERN) return [];
+  if (isEmptyPattern(start)) return [];
 
   const visited = new Set<string>([start]);
   let frontier: Array<{ pattern: string; path: FoldDirection[] }> = [{ pattern: start, path: [] }];
@@ -101,7 +110,7 @@ export function solveGrid(grid: GameGrid, options: SolveOptions = {}): FoldDirec
         const pattern = patternFromGrid(resolved);
 
         if (pattern === node.pattern) continue; // fold changed nothing
-        if (pattern === EMPTY_PATTERN) return [...node.path, dir];
+        if (isEmptyPattern(pattern)) return [...node.path, dir];
         if (visited.has(pattern)) continue;
 
         visited.add(pattern);

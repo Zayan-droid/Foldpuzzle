@@ -9,9 +9,11 @@ interface PieceProps {
   onDragMove: (x: number, y: number) => void;
   onDrop: (piece: PieceData, x: number, y: number) => void;
   isDraggable?: boolean;
+  /** Block size in px — must match the board's cell size for pixel-accurate drops. */
+  cellSize?: number;
 }
 
-export function Piece({ piece, onDragStart, onDragMove, onDrop, isDraggable = true }: PieceProps) {
+export function Piece({ piece, onDragStart, onDragMove, onDrop, isDraggable = true, cellSize = BLOCK_SIZE }: PieceProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   return (
@@ -46,8 +48,8 @@ export function Piece({ piece, onDragStart, onDragMove, onDrop, isDraggable = tr
             <div
               key={cStart}
               style={{
-                width: BLOCK_SIZE,
-                height: BLOCK_SIZE,
+                width: cellSize,
+                height: cellSize,
                 opacity: cell ? 1 : 0,
               }}
               className={`border-black/10 border ${

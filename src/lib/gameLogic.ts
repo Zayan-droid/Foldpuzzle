@@ -1,9 +1,13 @@
 import { COLORS, GRID_SIZE, SHAPES } from './constants';
 import { CellData, FoldDirection, GameGrid, PieceData, PieceShape } from './types';
 
-export function createEmptyGrid(): GameGrid {
-  const grid = Array.from({ length: GRID_SIZE }, (_, r) =>
-    Array.from({ length: GRID_SIZE }, (_, c) => ({
+/**
+ * Create an empty `size`×`size` grid. Defaults to the global `GRID_SIZE` (8) so
+ * Classic mode is unchanged; Collapse passes larger sizes per difficulty.
+ */
+export function createEmptyGrid(size: number = GRID_SIZE): GameGrid {
+  const grid = Array.from({ length: size }, (_, r) =>
+    Array.from({ length: size }, (_, c) => ({
       id: `${r}-${c}`,
       filled: false,
       status: 'idle',
@@ -69,12 +73,14 @@ export function generatePieces(
 }
 
 export function canPlacePiece(grid: GameGrid, shape: PieceShape, startRow: number, startCol: number): boolean {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
   for (let r = 0; r < shape.length; r++) {
     for (let c = 0; c < shape[r].length; c++) {
       if (shape[r][c] === 1) {
         const tr = startRow + r;
         const tc = startCol + c;
-        if (tr < 0 || tr >= GRID_SIZE || tc < 0 || tc >= GRID_SIZE) return false;
+        if (tr < 0 || tr >= rows || tc < 0 || tc >= cols) return false;
         if (grid[tr][tc].filled || grid[tr][tc].isHole) return false;
       }
     }
@@ -101,11 +107,13 @@ export function placePiece(grid: GameGrid, piece: PieceData, startRow: number, s
 export function findClears(grid: GameGrid): { rows: Set<number>; cols: Set<number> } {
   const rows = new Set<number>();
   const cols = new Set<number>();
+  const numRows = grid.length;
+  const numCols = grid[0]?.length ?? 0;
 
-  for (let r = 0; r < GRID_SIZE; r++) {
+  for (let r = 0; r < numRows; r++) {
     let full = true;
     let blocks = 0;
-    for (let c = 0; c < GRID_SIZE; c++) {
+    for (let c = 0; c < numCols; c++) {
       if (!grid[r][c].isHole) {
         if (!grid[r][c].filled) full = false;
         else blocks++;
@@ -114,10 +122,10 @@ export function findClears(grid: GameGrid): { rows: Set<number>; cols: Set<numbe
     if (full && blocks > 0) rows.add(r);
   }
 
-  for (let c = 0; c < GRID_SIZE; c++) {
+  for (let c = 0; c < numCols; c++) {
     let full = true;
     let blocks = 0;
-    for (let r = 0; r < GRID_SIZE; r++) {
+    for (let r = 0; r < numRows; r++) {
       if (!grid[r][c].isHole) {
         if (!grid[r][c].filled) full = false;
         else blocks++;
@@ -152,31 +160,36 @@ export function removeCleared(grid: GameGrid): GameGrid {
 }
 
 /**
- * Half-width boundary of the board (4 for an 8×8 grid). The fold mirror math
- * is centralized here so the logic layer, the GridUI flap animation, and the
- * Collapse-mode generator/solver all agree without re-hardcoding `7 - c` / `< 4`.
+ * Half-width boundary of the default 8×8 board (4). The fold mirror math is
+ * centralized in the helpers below so the logic layer, the GridUI flap
+ * animation, and the Collapse-mode generator/solver all agree without
+ * re-hardcoding `7 - c` / `< 4`. Both helpers take the board size `n` (defaulting
+ * to GRID_SIZE) so Collapse can fold larger boards; the mirror/boundary math is
+ * `n - 1 - c` / `< n/2`, identical to the 8×8 case when `n === 8`.
  */
 export const FOLD_HALF = GRID_SIZE / 2;
 
 /** Destination cell a source cell maps onto when folding in `direction`. */
-export function foldMirror(direction: FoldDirection, r: number, c: number): { r: number; c: number } {
-  if (direction === 'lr' || direction === 'rl') return { r, c: GRID_SIZE - 1 - c };
-  return { r: GRID_SIZE - 1 - r, c };
+export function foldMirror(direction: FoldDirection, r: number, c: number, n: number = GRID_SIZE): { r: number; c: number } {
+  if (direction === 'lr' || direction === 'rl') return { r, c: n - 1 - c };
+  return { r: n - 1 - r, c };
 }
 
 /** True if `(r, c)` is in the moving half (the flap) for a fold in `direction`. */
-export function isMovingHalf(direction: FoldDirection, r: number, c: number): boolean {
+export function isMovingHalf(direction: FoldDirection, r: number, c: number, n: number = GRID_SIZE): boolean {
+  const half = n / 2;
   switch (direction) {
-    case 'lr': return c < FOLD_HALF;
-    case 'rl': return c >= FOLD_HALF;
-    case 'tb': return r < FOLD_HALF;
-    case 'bt': return r >= FOLD_HALF;
+    case 'lr': return c < half;
+    case 'rl': return c >= half;
+    case 'tb': return r < half;
+    case 'bt': return r >= half;
     default: return false;
   }
 }
 
 export function calculateFold(grid: GameGrid, direction: FoldDirection): { newGrid: GameGrid; overlaps: number } {
   const newGrid = JSON.parse(JSON.stringify(grid)) as GameGrid;
+  const n = grid.length;
   let overlaps = 0;
 
   const resolveFoldCell = (srcR: number, srcC: number, dstR: number, dstC: number) => {
@@ -197,10 +210,10 @@ export function calculateFold(grid: GameGrid, direction: FoldDirection): { newGr
   };
 
   // Every source cell in the moving half maps onto its mirror in the other half.
-  for (let r = 0; r < GRID_SIZE; r++) {
-    for (let c = 0; c < GRID_SIZE; c++) {
-      if (!isMovingHalf(direction, r, c)) continue;
-      const { r: dstR, c: dstC } = foldMirror(direction, r, c);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!isMovingHalf(direction, r, c, n)) continue;
+      const { r: dstR, c: dstC } = foldMirror(direction, r, c, n);
       resolveFoldCell(r, c, dstR, dstC);
     }
   }
@@ -213,9 +226,11 @@ export function cleanMerging(grid: GameGrid): GameGrid {
 }
 
 export function hasPossibleMoves(grid: GameGrid, pieces: PieceData[]): boolean {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
   for (const piece of pieces) {
-    for (let r = 0; r < GRID_SIZE; r++) {
-      for (let c = 0; c < GRID_SIZE; c++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
         if (canPlacePiece(grid, piece.shape, r, c)) return true;
       }
     }

@@ -1,21 +1,37 @@
 import { motion, AnimatePresence } from 'motion/react';
-import React, { useEffect, useState } from 'react';
-import { BLOCK_SIZE, GRID_SIZE } from '../lib/constants';
+import React from 'react';
+import { BLOCK_SIZE } from '../lib/constants';
 import { foldMirror, isMovingHalf } from '../lib/gameLogic';
 import { FoldDirection, GameGrid, PieceShape } from '../lib/types';
+import { AxisGlow, FoldPreviewGhost, MergeBurst } from './collapse/fx/CollapseVFX';
 
-const getDst = (r: number, c: number, dir: FoldDirection) => {
-  const { r: dstR, c: dstC } = foldMirror(dir, r, c);
+/**
+ * Optional Collapse-mode VFX, all OFF by default so Classic mode (which passes
+ * none of these) renders exactly as before. Purely audio-visual — no logic.
+ */
+export interface GridVFX {
+  /** Center-axis glow intensity, 0–1. */
+  axisGlow: number;
+  /** Merge-burst particle/pulse intensity, 0–1. */
+  mergeBurst: number;
+}
+
+const getDst = (r: number, c: number, dir: FoldDirection, n: number) => {
+  const { r: dstR, c: dstC } = foldMirror(dir, r, c, n);
   return { dstR, dstC };
 };
 
 interface FlapProps {
   direction: FoldDirection;
   grid: GameGrid;
+  cellSize: number;
   onComplete: () => void;
 }
 
-function Flap({ direction, grid, onComplete }: FlapProps) {
+function Flap({ direction, grid, cellSize, onComplete }: FlapProps) {
+  const n = grid.length;
+  const half = n / 2;
+
   const getTransforms = () => {
     switch (direction) {
       case 'lr':
@@ -58,9 +74,9 @@ function Flap({ direction, grid, onComplete }: FlapProps) {
     >
       {grid.map((row, r) =>
         row.map((cell, c) => {
-          if (!isMovingHalf(direction, r, c)) return null;
+          if (!isMovingHalf(direction, r, c, n)) return null;
 
-          const { dstR, dstC } = getDst(r, c, direction);
+          const { dstR, dstC } = getDst(r, c, direction, n);
           const destinationIsHole = grid[dstR]?.[dstC]?.isHole;
           const willFold = cell.filled && !cell.isHole && !destinationIsHole;
 
@@ -69,10 +85,10 @@ function Flap({ direction, grid, onComplete }: FlapProps) {
               key={cell.id}
               className={`absolute flex items-center justify-center ${cell.isHole ? '' : 'bg-[#f5f1e8] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.05)]'}`}
               style={{
-                width: BLOCK_SIZE,
-                height: BLOCK_SIZE,
-                left: (direction === 'rl' ? c - 4 : c) * BLOCK_SIZE,
-                top: (direction === 'bt' ? r - 4 : r) * BLOCK_SIZE,
+                width: cellSize,
+                height: cellSize,
+                left: (direction === 'rl' ? c - half : c) * cellSize,
+                top: (direction === 'bt' ? r - half : r) * cellSize,
               }}
             >
               {willFold && (
@@ -94,9 +110,43 @@ interface GridUIProps {
   preview: { row: number; col: number; shape: PieceShape; color: string } | null;
   foldingPhase: FoldDirection | null;
   onFoldComplete: () => void;
+  /** Per-cell pixel size. Defaults to the Classic block size; Collapse scales it
+   *  down so larger boards (up to 32×32) still fit the screen. */
+  cellSize?: number;
+  /** Collapse-mode VFX intensities (omitted by Classic → no VFX). */
+  vfx?: GridVFX;
+  /** Predicted board after the hovered fold (drawn as a ghost preview). */
+  previewGrid?: GameGrid | null;
+  /** Direction of the hovered fold the preview/axis glow refer to. */
+  previewDir?: FoldDirection | null;
+  /** Ghost-preview noise/chroma (Hard+ make the preview less reliable). */
+  previewNoise?: number;
+  previewChroma?: number;
 }
 
-export function GridUI({ grid, gridRef, preview, foldingPhase, onFoldComplete }: GridUIProps) {
+export function GridUI({
+  grid,
+  gridRef,
+  preview,
+  foldingPhase,
+  onFoldComplete,
+  cellSize = BLOCK_SIZE,
+  vfx,
+  previewGrid,
+  previewDir,
+  previewNoise = 0,
+  previewChroma = 0,
+}: GridUIProps) {
+  const n = grid.length;
+
+  // Merge-burst intensity scales with how many cells are merging at once, so
+  // multi-overlap folds visibly burst harder.
+  const mergingCount = vfx?.mergeBurst
+    ? grid.reduce((sum, row) => sum + row.reduce((s, cell) => s + (cell.status === 'merging' ? 1 : 0), 0), 0)
+    : 0;
+  const burstIntensity = (vfx?.mergeBurst ?? 0) * Math.min(1, 0.4 + mergingCount / 8);
+  const axisDir = foldingPhase ?? previewDir ?? null;
+
   // Check if cell is part of preview
   const isPreviewCell = (r: number, c: number) => {
     if (!preview) return false;
@@ -109,16 +159,18 @@ export function GridUI({ grid, gridRef, preview, foldingPhase, onFoldComplete }:
   };
 
   return (
-    <div 
+    <div
       className="relative p-1 bg-[#ede8df] rounded-md shadow-inner border border-stone-300 mx-auto"
       style={{ perspective: 1000 }}
     >
       <div
         ref={gridRef as any}
-        className="relative grid grid-cols-8 grid-rows-8 bg-black/5"
+        className="relative grid bg-black/5"
         style={{
-          width: BLOCK_SIZE * GRID_SIZE,
-          height: BLOCK_SIZE * GRID_SIZE,
+          gridTemplateColumns: `repeat(${n}, ${cellSize}px)`,
+          gridTemplateRows: `repeat(${n}, ${cellSize}px)`,
+          width: cellSize * n,
+          height: cellSize * n,
         }}
       >
         {/* Cells */}
@@ -129,15 +181,15 @@ export function GridUI({ grid, gridRef, preview, foldingPhase, onFoldComplete }:
               <div
                 key={cell.id}
                 className={`relative flex items-center justify-center border border-black/5 ${cell.isHole ? 'bg-stone-300/50 shadow-inner rounded-md' : ''}`}
-                style={{ width: BLOCK_SIZE, height: BLOCK_SIZE }}
+                style={{ width: cellSize, height: cellSize }}
               >
                 {/* The Block */}
                 <AnimatePresence>
                   {(cell.filled || previewing) && (() => {
                     let hideOnBase = false;
                     if (foldingPhase) {
-                      const { dstR, dstC } = getDst(r, c, foldingPhase);
-                      if (isMovingHalf(foldingPhase, r, c)) {
+                      const { dstR, dstC } = getDst(r, c, foldingPhase, n);
+                      if (isMovingHalf(foldingPhase, r, c, n)) {
                         const destIsHole = grid[dstR]?.[dstC]?.isHole;
                         if (!cell.isHole && !destIsHole) {
                           hideOnBase = true;
@@ -145,7 +197,7 @@ export function GridUI({ grid, gridRef, preview, foldingPhase, onFoldComplete }:
                       }
                     }
                     if (hideOnBase) return null;
-                    
+
                     return (
                     <motion.div
                       layoutId={cell.id}
@@ -168,14 +220,42 @@ export function GridUI({ grid, gridRef, preview, foldingPhase, onFoldComplete }:
                     );
                   })()}
                 </AnimatePresence>
+
+                {/* Collapse-mode merge burst (particles + pulse) at merging cells */}
+                {vfx?.mergeBurst && cell.status === 'merging' && (
+                  <MergeBurst cellSize={cellSize} intensity={burstIntensity} colorClass={cell.color} />
+                )}
               </div>
             );
           })
         )}
 
+        {/* Collapse-mode fold-result ghost preview (on hover) */}
+        {vfx && previewGrid && previewDir && (
+          <FoldPreviewGhost
+            previewGrid={previewGrid}
+            baseGrid={grid}
+            direction={previewDir}
+            cellSize={cellSize}
+            noise={previewNoise}
+            chroma={previewChroma}
+          />
+        )}
+
+        {/* Collapse-mode center-axis glow (hover cue → active pulse during the fold) */}
+        {vfx && vfx.axisGlow > 0 && axisDir && (
+          <AxisGlow
+            direction={axisDir}
+            n={n}
+            cellSize={cellSize}
+            intensity={vfx.axisGlow}
+            phase={foldingPhase ? 'folding' : 'hover'}
+          />
+        )}
+
         {/* Flap Overlay */}
         {foldingPhase && (
-          <Flap direction={foldingPhase} grid={grid} onComplete={onFoldComplete} />
+          <Flap direction={foldingPhase} grid={grid} cellSize={cellSize} onComplete={onFoldComplete} />
         )}
       </div>
     </div>

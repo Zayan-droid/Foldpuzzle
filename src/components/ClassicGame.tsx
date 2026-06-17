@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GridUI } from './GridUI';
 import { Piece } from './Piece';
 import { FoldButton } from './FoldButton';
-import { BLOCK_SIZE, ENERGY_START, MAX_ENERGY } from '../lib/constants';
+import { useFitCellSize } from './useFitCellSize';
+import { BLOCK_SIZE, ENERGY_START, GRID_SIZE, MAX_ENERGY } from '../lib/constants';
 import {
   calculateFold,
   canPlacePiece,
@@ -36,6 +37,9 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
 
   const gridRef = useRef<HTMLDivElement>(null);
 
+  // Responsive board: fit the 8×8 grid (and its fold buttons) to the playfield.
+  const { ref: playRef, cell: cellSize } = useFitCellSize(GRID_SIZE, { maxCell: BLOCK_SIZE, gutter: 110 });
+
   // Hidden Dynamic Difficulty Adjustment engine — persists across renders.
   const ddaRef = useRef<DifficultyManager>(new DifficultyManager());
 
@@ -57,9 +61,10 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
   const handleDragMove = (x: number, y: number, shape: PieceShape, color: string) => {
     if (!gridRef.current) return;
     const gRect = gridRef.current.getBoundingClientRect();
+    const cell = gRect.width / grid.length || BLOCK_SIZE;
 
-    const col = Math.round((x - gRect.left) / BLOCK_SIZE);
-    const row = Math.round((y - gRect.top) / BLOCK_SIZE);
+    const col = Math.round((x - gRect.left) / cell);
+    const row = Math.round((y - gRect.top) / cell);
 
     if (canPlacePiece(grid, shape, row, col)) {
       if (!preview || preview.row !== row || preview.col !== col) {
@@ -104,8 +109,9 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
     if (!gridRef.current) return;
 
     const gRect = gridRef.current.getBoundingClientRect();
-    const col = Math.round((x - gRect.left) / BLOCK_SIZE);
-    const row = Math.round((y - gRect.top) / BLOCK_SIZE);
+    const cell = gRect.width / grid.length || BLOCK_SIZE;
+    const col = Math.round((x - gRect.left) / cell);
+    const row = Math.round((y - gRect.top) / cell);
 
     if (!canPlacePiece(grid, piece.shape, row, col)) return;
 
@@ -227,9 +233,9 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center py-6 px-4 touch-none select-none overflow-hidden">
+    <div className="min-h-[100svh] bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center py-4 sm:py-6 px-4 touch-none select-none overflow-hidden">
 
-      <div className="w-full max-w-sm mb-4">
+      <div className="w-full max-w-sm mb-3 sm:mb-4">
         {onExit && (
           <button
             onClick={onExit}
@@ -242,7 +248,7 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
         <p className="text-sm font-medium text-stone-500 mb-2">Place, clear, and fold the board.</p>
       </div>
 
-      <div className="w-full max-w-sm mb-6 flex justify-between items-center bg-white p-3 rounded-xl shadow-sm border border-stone-200">
+      <div className="w-full max-w-sm mb-4 sm:mb-6 flex justify-between items-center bg-white p-3 rounded-xl shadow-sm border border-stone-200">
         <div>
           <div className="text-xs uppercase tracking-wider font-bold text-stone-400">Score</div>
           <div className="text-2xl font-black leading-none">{score}</div>
@@ -260,7 +266,7 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
         </div>
       </div>
 
-      <div className="flex-1 w-full max-w-sm flex flex-col items-center justify-center relative">
+      <div ref={playRef} className="flex-1 min-h-0 w-full max-w-sm flex flex-col items-center justify-center relative">
         <div className="relative">
 
           {/* FOLD BUTTONS */}
@@ -307,6 +313,7 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
             preview={preview}
             foldingPhase={foldingPhase}
             onFoldComplete={resolveFold}
+            cellSize={cellSize}
           />
         </div>
       </div>
@@ -326,7 +333,7 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
       <DebugOverlay dda={ddaRef.current} score={score} pieces={pieces} foldingPhase={foldingPhase} />
 
       {/* PIECE TRAY */}
-      <div className="w-full max-w-sm h-32 mt-auto bg-stone-200/50 rounded-xl border border-stone-300 p-4 flex items-center justify-center gap-6">
+      <div className="w-full max-w-sm h-28 sm:h-32 mt-auto bg-stone-200/50 rounded-xl border border-stone-300 p-3 sm:p-4 flex items-center justify-center gap-4 sm:gap-6">
         <AnimatePresence>
           {pieces.map((piece) => (
             <motion.div
@@ -338,6 +345,7 @@ export function ClassicGame({ onExit }: ClassicGameProps) {
             >
               <Piece
                 piece={piece}
+                cellSize={cellSize}
                 isDraggable={!foldingPhase && !gameOver}
                 onDragStart={() => setPreview(null)}
                 onDragMove={(x, y) => handleDragMove(x, y, piece.shape, piece.color)}

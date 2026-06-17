@@ -18,7 +18,7 @@ const ACCENTS: Record<Difficulty, string> = {
 
 export function DifficultySelect({ onSelect, onBack }: DifficultySelectProps) {
   return (
-    <div className="min-h-screen bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center py-6 px-4 select-none">
+    <div className="min-h-[100svh] bg-[#f5f1e8] font-sans text-stone-800 flex flex-col items-center py-6 px-4 select-none">
       <div className="w-full max-w-sm">
         <button
           onClick={onBack}
@@ -52,7 +52,7 @@ export function DifficultySelect({ onSelect, onBack }: DifficultySelectProps) {
                 </div>
                 <div className="text-sm text-stone-500 font-medium">{cfg.description}</div>
                 <div className="text-[11px] text-stone-400 font-semibold mt-1">
-                  Fill {Math.round(cfg.fillMin * 100)}–{Math.round(cfg.fillMax * 100)}%
+                  {cfg.gridSize}×{cfg.gridSize} · Fill {Math.round(cfg.fillMin * 100)}–{Math.round(cfg.fillMax * 100)}%
                 </div>
               </motion.button>
             );
